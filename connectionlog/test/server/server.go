@@ -39,13 +39,12 @@ func New(ctx context.Context, wg *sync.WaitGroup) (config config.Config, err err
 		return config, err
 	}
 
-	_, influxip, err := Influxdb(ctx, wg)
+	_, postgresip, err := Timescale(ctx, wg)
 	if err != nil {
 		log.Println("ERROR:", err)
 		debug.PrintStack()
 		return config, err
 	}
-	influxdbUrl := "http://" + influxip + ":8086"
 
 	_, mongoIp, err := MongoDB(ctx, wg)
 	if err != nil {
@@ -55,7 +54,7 @@ func New(ctx context.Context, wg *sync.WaitGroup) (config config.Config, err err
 	}
 	mongoUrl := "mongodb://" + mongoIp
 
-	err = ConnectionlogWorker(ctx, wg, mongoUrl, influxdbUrl, config.KafkaUrl)
+	err = ConnectionlogWorker(ctx, wg, mongoUrl, postgresip, config.KafkaUrl)
 	if err != nil {
 		log.Println("ERROR:", err)
 		debug.PrintStack()
@@ -70,7 +69,7 @@ func New(ctx context.Context, wg *sync.WaitGroup) (config config.Config, err err
 	}
 	permv2Url := "http://" + permV2Ip + ":8080"
 
-	_, connectionlogip, err := Connectionlog(ctx, wg, mongoUrl, permv2Url, influxdbUrl)
+	_, connectionlogip, err := Connectionlog(ctx, wg, mongoUrl, permv2Url, postgresip)
 	if err != nil {
 		log.Println("ERROR:", err)
 		debug.PrintStack()

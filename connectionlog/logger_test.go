@@ -93,15 +93,24 @@ func checkDeviceLog(t *testing.T, connectionlogUrl string, id string) {
 	})
 }
 
-func checkDeviceHistory(t *testing.T, connectionlogUrl string, id string) {
-	result := []interface{}{}
-	err := helper.AdminPost(connectionlogUrl+"/intern/history/device/1h", []string{id}, &result)
+// historyEntry is one id's answer of POST /historical/query/map; only the states are checked here.
+type historyEntry struct {
+	States []interface{} `json:"states"`
+}
+
+func checkHistoryHasStates(t *testing.T, connectionlogUrl string, id string) {
+	result := map[string]historyEntry{}
+	err := helper.AdminPost(connectionlogUrl+"/historical/query/map", map[string]interface{}{"ids": []string{id}, "range": "1h"}, &result)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result) != 1 {
+	if len(result[id].States) == 0 {
 		t.Fatal(result)
 	}
+}
+
+func checkDeviceHistory(t *testing.T, connectionlogUrl string, id string) {
+	checkHistoryHasStates(t, connectionlogUrl, id)
 }
 
 func checkDeviceState(t *testing.T, connectionlogUrl string, id string) {
@@ -125,14 +134,7 @@ func checkHubLog(t *testing.T, connectionlogUrl string, id string) {
 }
 
 func checkHubHistory(t *testing.T, connectionlogUrl string, id string) {
-	result := []interface{}{}
-	err := helper.AdminPost(connectionlogUrl+"/intern/history/gateway/1h", []string{id}, &result)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result) != 1 {
-		t.Fatal(result)
-	}
+	checkHistoryHasStates(t, connectionlogUrl, id)
 }
 
 func checkHubState(t *testing.T, connectionlogUrl string, id string) {
