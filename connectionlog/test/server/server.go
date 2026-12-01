@@ -24,7 +24,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/SENERGY-Platform/device-repository/lib/tests/docker"
+	"github.com/SENERGY-Platform/device-repository/v3/lib/tests/docker"
 	"github.com/SENERGY-Platform/platform-connector-lib/connectionlog/test/config"
 )
 

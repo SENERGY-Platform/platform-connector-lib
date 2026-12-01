@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SENERGY-Platform/device-repository/lib/tests/docker"
+	"github.com/SENERGY-Platform/device-repository/v3/lib/tests/docker"
 )
 
 func TestProducer_Produce(t *testing.T) {
