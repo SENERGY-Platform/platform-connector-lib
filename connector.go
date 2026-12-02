@@ -46,6 +46,12 @@ type AsyncCommandHandler func(commandRequest model.ProtocolMsg, requestMsg Comma
 
 var ErrorUnknownLocalServiceId = errors.New("unknown local service id")
 
+// ErrKafkaProduce wraps the kafka write error that the Handle...Event functions
+// return, so a caller can tell a platform-side failure from a bad message.
+// Unless Config.FatalKafkaError is set, the event is not delivered and the
+// caller decides what happens next, for example rejecting it towards the device.
+var ErrKafkaProduce = errors.New("unable to produce event to kafka")
+
 type Qos int
 
 const (

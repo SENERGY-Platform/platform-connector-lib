@@ -291,7 +291,7 @@ func (this *Connector) sendEventEnvelope(envelope model.Envelope, qos Qos, servi
 	pgWg.Wait()
 
 	if kafkaErr != nil {
-		return kafkaErr
+		return fmt.Errorf("%w: %w", ErrKafkaProduce, kafkaErr)
 	}
 	if pgErr != nil {
 		return pgErr
