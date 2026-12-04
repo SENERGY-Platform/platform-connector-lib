@@ -131,17 +131,16 @@ func (this *Connector) handleDeviceRefEvent(token security.JwtToken, deviceUri s
 	return info, nil
 }
 
-func (this *Connector) handleDeviceEvent(token security.JwtToken, deviceId string, serviceId string, msg EventMsg, qos Qos) (err error) {
-	cache := this.IotCache.WithToken(token)
-	device, err := cache.GetDevice(deviceId)
+func (this *Connector) resolveDeviceService(token security.JwtToken, deviceId string, serviceId string) (device model.Device, service model.Service, cache *iot.Cache, err error) {
+	cache = this.IotCache.WithToken(token)
+	device, err = cache.GetDevice(deviceId)
 	if err != nil {
-		return err
+		return
 	}
 	dt, err := cache.GetDeviceType(device.DeviceTypeId)
 	if err != nil {
-		return err
+		return
 	}
-	service := model.Service{}
 	for _, s := range dt.Services {
 		if s.Id == serviceId {
 			service = s
@@ -149,7 +148,15 @@ func (this *Connector) handleDeviceEvent(token security.JwtToken, deviceId strin
 		}
 	}
 	if len(service.Id) == 0 {
-		return errors.New("unknown service id")
+		err = errors.New("unknown service id")
+	}
+	return
+}
+
+func (this *Connector) handleDeviceEvent(token security.JwtToken, deviceId string, serviceId string, msg EventMsg, qos Qos) (err error) {
+	device, service, cache, err := this.resolveDeviceService(token, deviceId, serviceId)
+	if err != nil {
+		return err
 	}
 
 	timestamp := time.Now()
@@ -169,6 +176,61 @@ func (this *Connector) handleDeviceEvent(token security.JwtToken, deviceId strin
 		return err
 	}
 
+	return this.sendEventEnvelope(envelope, qos, service, pl.UserId, timestamp)
+}
+
+// correctionTimestamp returns the record time of a correction: taken from Value, or from Previous if Value is empty (delete).
+// Like handleDeviceEvent it keeps the messages the EventTimeProvider returns, so a provider that strips its time
+// segment from a copy rather than in place leaves no time segment for the unmarshal.
+func (this *Connector) correctionTimestamp(correction CorrectionMsg) (result CorrectionMsg, timestamp time.Time, err error) {
+	result = correction
+	timestamp = time.Now()
+	if len(correction.Value) == 0 && len(correction.Previous) == 0 {
+		return result, timestamp, errors.New("correction needs a value or a previous value to determine the point in time")
+	}
+	if this.Config.EventTimeProvider == nil {
+		return result, timestamp, nil
+	}
+	if len(correction.Previous) > 0 {
+		result.Previous, timestamp = this.Config.EventTimeProvider(correction.Previous)
+	}
+	if len(correction.Value) > 0 {
+		result.Value, timestamp = this.Config.EventTimeProvider(correction.Value)
+	}
+	return result, timestamp, nil
+}
+
+func (this *Connector) handleDeviceCorrection(token security.JwtToken, deviceId string, serviceId string, correction CorrectionMsg, qos Qos) (err error) {
+	if this.Config.PublishToPostgres {
+		return errors.New("corrections are not supported with PublishToPostgres")
+	}
+	correction, timestamp, err := this.correctionTimestamp(correction)
+	if err != nil {
+		return err
+	}
+	device, service, cache, err := this.resolveDeviceService(token, deviceId, serviceId)
+	if err != nil {
+		return err
+	}
+
+	envelope := model.Envelope{DeviceId: deviceId, ServiceId: serviceId}
+	if len(correction.Value) > 0 {
+		envelope.Value, err = this.unmarshalMsgFromRef(token, device, service, correction.Value, cache)
+		if err != nil {
+			return err
+		}
+	}
+	envelope.Correction = &model.Correction{Source: correction.Source}
+	if len(correction.Previous) > 0 {
+		envelope.Correction.Previous, err = this.unmarshalMsgFromRef(token, device, service, correction.Previous, cache)
+		if err != nil {
+			return err
+		}
+	}
+	pl, err := token.GetPayload()
+	if err != nil {
+		return err
+	}
 	return this.sendEventEnvelope(envelope, qos, service, pl.UserId, timestamp)
 }
 

@@ -78,6 +78,14 @@ type Envelope struct {
 	DeviceId  string                 `json:"device_id,omitempty"`
 	ServiceId string                 `json:"service_id,omitempty"`
 	Value     map[string]interface{} `json:"value"`
+	// Correction marks the message as a correction of the point at the record time (or senergy/time_path).
+	// A nil Value together with a Correction deletes that point.
+	Correction *Correction `json:"correction,omitempty"`
+}
+
+type Correction struct {
+	Previous map[string]interface{} `json:"previous,omitempty"`
+	Source   string                 `json:"source,omitempty"`
 }
 
 func ServiceIdToTopic(id string) string {

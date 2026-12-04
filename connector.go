@@ -393,6 +393,21 @@ func (this *Connector) HandleDeviceEventWithAuthToken(token security.JwtToken, d
 	return this.handleDeviceEvent(token, deviceId, serviceId, eventMsg, qos)
 }
 
+// CorrectionMsg describes the correction of one point. Value is the new value; nil deletes the point.
+// Previous is the replaced value (optional, for traceability). Source names the origin of the correction (optional).
+// The point is addressed by the time of Value (or of Previous if Value is nil), determined like for any event.
+type CorrectionMsg struct {
+	Value    EventMsg
+	Previous EventMsg
+	Source   string
+}
+
+// HandleDeviceCorrectionWithAuthToken sends a correction of a device event. The same device, device type and service
+// checks as for HandleDeviceEventWithAuthToken apply.
+func (this *Connector) HandleDeviceCorrectionWithAuthToken(token security.JwtToken, deviceId string, serviceId string, correction CorrectionMsg, qos Qos) (err error) {
+	return this.handleDeviceCorrection(token, deviceId, serviceId, correction, qos)
+}
+
 func (this *Connector) HandleDeviceRefEvent(username string, password string, deviceUri string, serviceUri string, eventMsg EventMsg, qos Qos, remoteInfo model.RemoteInfo) (info HandledDeviceInfo, err error) {
 	token, err := this.security.GetUserToken(username, password, remoteInfo)
 	if err != nil {
