@@ -3,10 +3,10 @@ module github.com/SENERGY-Platform/platform-connector-lib
 go 1.27
 
 require (
-	github.com/SENERGY-Platform/converter v0.0.19
+	github.com/SENERGY-Platform/converter v0.0.33
 	github.com/SENERGY-Platform/developer-notifications v0.0.10
 	github.com/SENERGY-Platform/device-repository v1.0.0
-	github.com/SENERGY-Platform/device-repository/v3 v3.15.1
+	github.com/SENERGY-Platform/device-repository/v3 v3.16.1
 	github.com/SENERGY-Platform/go-service-base/struct-logger v0.8.2
 	github.com/SENERGY-Platform/models/go v0.0.0-20261124133222-4fa8ec1f8523
 	github.com/SENERGY-Platform/permissions-v2 v1.2.1
@@ -43,7 +43,7 @@ require (
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
 	github.com/containerd/log v0.2.0 // indirect
-	github.com/containerd/platforms v1.0.0-rc.1 // indirect
+	github.com/containerd/platforms v1.0.0-rc.5 // indirect
 	github.com/cpuguy83/dockercfg v0.3.2 // indirect
 	github.com/distribution/reference v0.6.0 // indirect
 	github.com/docker/go-connections v0.8.2 // indirect
