@@ -222,10 +222,14 @@ func (this *Connector) handleDeviceCorrection(token security.JwtToken, deviceId 
 	}
 	envelope.Correction = &model.Correction{Source: correction.Source}
 	if len(correction.Previous) > 0 {
-		envelope.Correction.Previous, err = this.unmarshalMsgFromRef(token, device, service, correction.Previous, cache)
+		previous, err := this.unmarshalMsgFromRef(token, device, service, correction.Previous, cache)
 		if err != nil {
 			return err
 		}
+		// previous mirrors the envelope: its content is the previous value in the form of Envelope.Value.
+		// Like in Value, a time field of the value comes from the message itself (the protocol segment content),
+		// it is not touched by the EventTimeProvider, which only removes its own key.
+		envelope.Correction.Previous = map[string]interface{}{"value": previous}
 	}
 	pl, err := token.GetPayload()
 	if err != nil {

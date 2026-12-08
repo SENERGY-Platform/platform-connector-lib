@@ -394,7 +394,8 @@ func (this *Connector) HandleDeviceEventWithAuthToken(token security.JwtToken, d
 }
 
 // CorrectionMsg describes the correction of one point. Value is the new value; nil deletes the point.
-// Previous is the replaced value (optional, for traceability). Source names the origin of the correction (optional).
+// Previous is the replaced value (optional, for traceability); it is sent as {"value": <previous>} in the form of the
+// envelope's value, including its time field. Source names the origin of the correction (optional).
 // The point is addressed by the time of Value (or of Previous if Value is nil), determined like for any event.
 type CorrectionMsg struct {
 	Value    EventMsg

@@ -36,7 +36,7 @@ func TestEnvelopeWithCorrection(t *testing.T) {
 	b, err := json.Marshal(Envelope{
 		DeviceId: "d", ServiceId: "s",
 		Value:      map[string]interface{}{"v": 2.0},
-		Correction: &Correction{Previous: map[string]interface{}{"v": 1.0}, Source: "meter-extractor/jobs/1"},
+		Correction: &Correction{Previous: map[string]interface{}{"value": map[string]interface{}{"v": 1.0, "time": "2026-11-01T00:00:00Z"}}, Source: "meter-extractor/jobs/1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,9 @@ func TestEnvelopeWithCorrection(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := got["correction"].(map[string]interface{})
-	if c["source"] != "meter-extractor/jobs/1" || c["previous"].(map[string]interface{})["v"] != 1.0 {
+	prev := c["previous"].(map[string]interface{})
+	prevValue, _ := prev["value"].(map[string]interface{})
+	if c["source"] != "meter-extractor/jobs/1" || len(prev) != 1 || prevValue["v"] != 1.0 || prevValue["time"] != "2026-11-01T00:00:00Z" {
 		t.Errorf("unexpected correction in %s", b)
 	}
 }

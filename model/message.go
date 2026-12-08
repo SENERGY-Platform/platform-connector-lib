@@ -83,6 +83,9 @@ type Envelope struct {
 	Correction *Correction `json:"correction,omitempty"`
 }
 
+// Correction describes the replaced value and the origin of a correction.
+// Previous mirrors the envelope: an object with the single key "value", which holds the replaced value in
+// exactly the form of Envelope.Value, including its time field. Previous is optional.
 type Correction struct {
 	Previous map[string]interface{} `json:"previous,omitempty"`
 	Source   string                 `json:"source,omitempty"`
