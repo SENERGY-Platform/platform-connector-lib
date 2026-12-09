@@ -207,6 +207,7 @@ func (this *Connector) removeSecretsFromString(input string) string {
 		this.Config.PermissionsV2Url:         "permissions-v2",
 		this.Config.KafkaUrl:                 "kafka",
 		this.Config.AuthClientSecret:         "***",
+		this.Config.AuthAssertionKeys:        "***",
 		this.Config.AuthEndpoint:             "auth",
 		this.Config.DeveloperNotificationUrl: "dev-notify",
 		this.Config.JwtPrivateKey:            "***",

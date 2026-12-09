@@ -37,7 +37,12 @@ func (this *Security) GetUserToken(username string, password string, remoteInfo 
 	return openid.JwtToken(), err
 }
 
+// ExchangeUserToken uses the JWT authorization grant if assertion keys are configured, remoteInfo is then not forwarded.
+// Otherwise it uses the legacy token exchange.
 func (this *Security) ExchangeUserToken(userid string, remoteInfo model.RemoteInfo) (token JwtToken, err error) {
+	if this.jwtGrant != nil {
+		return this.jwtGrantToken(userid)
+	}
 	client := http.Client{
 		Timeout: 5 * time.Second,
 	}

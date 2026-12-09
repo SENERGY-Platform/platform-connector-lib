@@ -50,6 +50,7 @@ type Config struct {
 	AuthClientSecret         string //keycloak-secret
 	AuthExpirationTimeBuffer float64
 	AuthEndpoint             string
+	AuthAssertionKeys        string //PEM of one or more EC P-256 keys (secret); enables the JWT authorization grant for user tokens, empty: legacy token exchange
 
 	JwtPrivateKey string
 	JwtExpiration int64
@@ -57,9 +58,9 @@ type Config struct {
 
 	DeviceExpiration      int32
 	DeviceTypeExpiration  int32
-	TokenCacheExpiration  int32
+	TokenCacheExpiration  int32 //only used by the legacy token exchange (without AuthAssertionKeys)
 	IotCacheUrl           []string
-	TokenCacheUrl         []string
+	TokenCacheUrl         []string //only used by the legacy token exchange (without AuthAssertionKeys)
 	Debug                 bool
 	SerializationFallback string
 

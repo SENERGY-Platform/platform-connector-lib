@@ -10,7 +10,7 @@ require (
 	github.com/SENERGY-Platform/go-service-base/struct-logger v0.8.2
 	github.com/SENERGY-Platform/models/go v0.0.0-20261124133222-4fa8ec1f8523
 	github.com/SENERGY-Platform/permissions-v2 v1.2.1
-	github.com/SENERGY-Platform/service-commons v0.0.0-20261201094949-965e4db3037c
+	github.com/SENERGY-Platform/service-commons v0.0.0-20261209082138-e19d6c29eeec
 	github.com/bradfitz/gomemcache v0.0.0-20260422231931-4d751bb6e37c
 	github.com/clbanning/mxj v1.8.4
 	github.com/golang-jwt/jwt v3.2.2+incompatible

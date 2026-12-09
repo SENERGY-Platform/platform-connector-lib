@@ -9,6 +9,10 @@ import (
 )
 
 func (this *Security) GetCachedUserToken(username string, remoteInfo model.RemoteInfo) (token JwtToken, err error) {
+	if this.jwtGrant != nil {
+		// the token source caches; the memcached cache is only used for the legacy token exchange
+		return this.jwtGrantToken(username)
+	}
 	if this.cache == nil {
 		token, err = this.ExchangeUserToken(username, remoteInfo)
 		if err != nil && !errors.Is(err, ErrBadLogin) {

@@ -117,6 +117,7 @@ func New(config Config) (connector *Connector, err error) {
 		5,
 		500*time.Millisecond,
 		config.GetLogger(),
+		security.WithJWTGrant(config.AuthAssertionKeys),
 	)
 	if err != nil {
 		return nil, err

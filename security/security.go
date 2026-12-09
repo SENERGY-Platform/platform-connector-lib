@@ -18,7 +18,9 @@ package security
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,11 +28,32 @@ import (
 	"github.com/SENERGY-Platform/platform-connector-lib/statistics"
 	"github.com/SENERGY-Platform/service-commons/pkg/cache"
 	"github.com/SENERGY-Platform/service-commons/pkg/cache/memcached"
+	scjwt "github.com/SENERGY-Platform/service-commons/pkg/jwt"
 )
 
 var ErrBadLogin = errors.New("bad login")
 
-func New(authEndpoint string, authClientId string, authClientSecret string, jwtIssuer string, jwtPrivateKey string, jwtExpiration int64, authExpirationTimeBuffer float64, tokenCacheExpiration int32, cacheUrls []string, cacheMaxIdleConns int, cacheTimeout time.Duration, logger *slog.Logger) (security *Security, err error) {
+// Option configures optional parts of Security without changing the signature of New.
+type Option func(*Security) error
+
+// WithJWTGrant enables the JWT authorization grant (RFC 7523) for ExchangeUserToken and GetCachedUserToken.
+// pemKeys holds the EC P-256 assertion keys as PEM. Keycloak verifies the assertions against the public keys stored at its identity provider.
+// With empty pemKeys the option does nothing and the legacy token exchange stays in use.
+func WithJWTGrant(pemKeys string) Option {
+	return func(this *Security) error {
+		if strings.TrimSpace(pemKeys) == "" {
+			return nil
+		}
+		keys, err := scjwt.LoadAssertionKeys(pemKeys)
+		if err != nil {
+			return fmt.Errorf("unable to load assertion keys: %w", err)
+		}
+		this.jwtGrant = scjwt.NewJWTGrantTokenSource(this.authEndpoint, this.authClientId, this.authClientSecret, keys)
+		return nil
+	}
+}
+
+func New(authEndpoint string, authClientId string, authClientSecret string, jwtIssuer string, jwtPrivateKey string, jwtExpiration int64, authExpirationTimeBuffer float64, tokenCacheExpiration int32, cacheUrls []string, cacheMaxIdleConns int, cacheTimeout time.Duration, logger *slog.Logger, options ...Option) (security *Security, err error) {
 	security = &Security{
 		authEndpoint:             authEndpoint,
 		authClientSecret:         authClientSecret,
@@ -41,6 +64,11 @@ func New(authEndpoint string, authClientId string, authClientSecret string, jwtI
 		jwtExpiration:            jwtExpiration,
 		tokenCacheExpiration:     tokenCacheExpiration,
 		logger:                   logger,
+	}
+	for _, option := range options {
+		if err = option(security); err != nil {
+			return nil, err
+		}
 	}
 	if tokenCacheExpiration != 0 && len(cacheUrls) > 0 {
 		security.cache, err = cache.New(cache.Config{
@@ -73,6 +101,20 @@ type Security struct {
 	cache                *cache.Cache
 	tokenCacheExpiration int32
 	logger               *slog.Logger
+
+	jwtGrant *scjwt.JWTGrantTokenSource // nil without assertion keys: legacy token exchange
+}
+
+// jwtGrantToken returns the user token from the shared token source, which caches it until shortly before expiry.
+func (this *Security) jwtGrantToken(userid string) (token JwtToken, err error) {
+	t, err := this.jwtGrant.Token(userid)
+	if errors.Is(err, scjwt.ErrJWTGrantRejected) {
+		return token, fmt.Errorf("%w: %w", ErrBadLogin, err)
+	}
+	if err != nil {
+		return token, err
+	}
+	return JwtToken(t.Jwt()), nil
 }
 
 func (this *Security) ResetAccess() {
