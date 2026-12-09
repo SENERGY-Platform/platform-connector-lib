@@ -29,6 +29,7 @@ import (
 	"github.com/SENERGY-Platform/service-commons/pkg/cache"
 	"github.com/SENERGY-Platform/service-commons/pkg/cache/memcached"
 	scjwt "github.com/SENERGY-Platform/service-commons/pkg/jwt"
+	"github.com/google/uuid"
 )
 
 var ErrBadLogin = errors.New("bad login")
@@ -106,7 +107,11 @@ type Security struct {
 }
 
 // jwtGrantToken returns the user token from the shared token source, which caches it until shortly before expiry.
-func (this *Security) jwtGrantToken(userid string) (token JwtToken, err error) {
+func (this *Security) jwtGrantToken(subject string) (token JwtToken, err error) {
+	userid, err := this.jwtGrantUserId(subject)
+	if err != nil {
+		return token, err
+	}
 	t, err := this.jwtGrant.Token(userid)
 	if errors.Is(err, scjwt.ErrJWTGrantRejected) {
 		return token, fmt.Errorf("%w: %w", ErrBadLogin, err)
@@ -115,6 +120,24 @@ func (this *Security) jwtGrantToken(userid string) (token JwtToken, err error) {
 		return token, err
 	}
 	return JwtToken(t.Jwt()), nil
+}
+
+// jwtGrantUserId returns the user id the grant needs as sub. The grant finds users by id only, while certificate
+// logins name the user by the username of the certificate, which the legacy token exchange accepted as well.
+// A subject that is no user id (Keycloak user ids are UUIDs in canonical form) is therefore looked up as username.
+func (this *Security) jwtGrantUserId(subject string) (string, error) {
+	if len(subject) == 36 && uuid.Validate(subject) == nil {
+		return strings.ToLower(subject), nil
+	}
+	username := strings.ToLower(subject) // Keycloak stores usernames in lower case
+	return cache.Use(this.cache, "userid."+username, func() (string, error) {
+		return this.GetUserId(username)
+	}, func(userid string) error {
+		if userid == "" {
+			return errors.New("missing user id")
+		}
+		return nil
+	}, time.Duration(this.tokenCacheExpiration)*time.Second)
 }
 
 func (this *Security) ResetAccess() {

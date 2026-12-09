@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/SENERGY-Platform/platform-connector-lib/model"
+	"github.com/SENERGY-Platform/service-commons/pkg/cache"
 )
 
 func newTestAssertionKeyPem(t *testing.T) string {
@@ -54,8 +55,12 @@ func TestJWTGrant(t *testing.T) {
 	}
 
 	for _, call := range []func() (JwtToken, error){
-		func() (JwtToken, error) { return s.ExchangeUserToken("test-user-id", model.RemoteInfo{}) },
-		func() (JwtToken, error) { return s.GetCachedUserToken("test-user-id", model.RemoteInfo{}) },
+		func() (JwtToken, error) {
+			return s.ExchangeUserToken("3a9d4b2c-5e6f-4a71-8b92-a3b4c5d6e7f8", model.RemoteInfo{})
+		},
+		func() (JwtToken, error) {
+			return s.GetCachedUserToken("3a9d4b2c-5e6f-4a71-8b92-a3b4c5d6e7f8", model.RemoteInfo{})
+		},
 	} {
 		token, err := call()
 		if err != nil {
@@ -86,7 +91,7 @@ func TestJWTGrant(t *testing.T) {
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		t.Fatal(err)
 	}
-	if claims["sub"] != "test-user-id" || claims["iss"] != "https://jwt-grant.invalid/test-client" {
+	if claims["sub"] != "3a9d4b2c-5e6f-4a71-8b92-a3b4c5d6e7f8" || claims["iss"] != "https://jwt-grant.invalid/test-client" {
 		t.Errorf("unexpected assertion claims %v", claims)
 	}
 }
@@ -119,11 +124,86 @@ func TestJWTGrantRejectedIsBadLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ExchangeUserToken("unknown-user", model.RemoteInfo{}); !errors.Is(err, ErrBadLogin) {
+	if _, err := s.ExchangeUserToken("0e5c1f7a-2b3d-4c8e-9f10-112233445566", model.RemoteInfo{}); !errors.Is(err, ErrBadLogin) {
 		t.Errorf("expected ErrBadLogin for a rejected grant, got %v", err)
 	}
 	status = http.StatusBadGateway
-	if _, err := s.ExchangeUserToken("unknown-user", model.RemoteInfo{}); err == nil || errors.Is(err, ErrBadLogin) {
+	if _, err := s.ExchangeUserToken("0e5c1f7a-2b3d-4c8e-9f10-112233445566", model.RemoteInfo{}); err == nil || errors.Is(err, ErrBadLogin) {
 		t.Errorf("expected a server error that is not ErrBadLogin, got %v", err)
+	}
+}
+
+func TestJWTGrantResolvesUsername(t *testing.T) {
+	const userid = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+	var mux sync.Mutex
+	var lookups []string
+	var subjects []string
+	keycloak := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.Lock()
+		defer mux.Unlock()
+		switch r.URL.Path {
+		case "/auth/admin/realms/master/users":
+			username := r.URL.Query().Get("username")
+			lookups = append(lookups, username)
+			if r.URL.Query().Get("exact") != "true" {
+				t.Errorf("expected an exact username search, got %v", r.URL.RawQuery)
+			}
+			if username == "inregvalve" || username == "0123456789abcdef0123456789abcdef" {
+				// the search is a prefix search, the exact match is picked from the results
+				_, _ = w.Write([]byte(`[{"id":"other","username":"inregvalve2"},{"id":"` + userid + `","username":"` + username + `"}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+		case "/auth/realms/master/protocol/openid-connect/token":
+			_ = r.ParseForm()
+			if r.PostForm.Get("grant_type") == "urn:ietf:params:oauth:grant-type:jwt-bearer" {
+				parts := strings.Split(r.PostForm.Get("assertion"), ".")
+				payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+				var claims map[string]any
+				_ = json.Unmarshal(payload, &claims)
+				sub, _ := claims["sub"].(string)
+				subjects = append(subjects, sub)
+				if sub != userid {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":"invalid_request","error_description":"User not found"}`))
+					return
+				}
+			}
+			_, _ = w.Write([]byte(`{"access_token":"eyJhbGciOiJub25lIn0.e30.","expires_in":300,"token_type":"Bearer"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(keycloak.Close)
+	s, err := New(keycloak.URL, "test-client", "test-client-secret", "", "", 0, 0, 0, nil, 0, 0,
+		slog.New(slog.NewTextHandler(io.Discard, nil)), WithJWTGrant(newTestAssertionKeyPem(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.cache, err = cache.New(cache.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, subject := range []string{"inregvalve", "InRegValve", strings.ToUpper(userid), "0123456789abcdef0123456789abcdef"} {
+		if _, err := s.ExchangeUserToken(subject, model.RemoteInfo{}); err != nil {
+			t.Errorf("subject %q: %v", subject, err)
+		}
+	}
+	if _, err := s.ExchangeUserToken("unknown", model.RemoteInfo{}); !errors.Is(err, ErrBadLogin) {
+		t.Errorf("expected ErrBadLogin for an unknown username, got %v", err)
+	}
+
+	mux.Lock()
+	defer mux.Unlock()
+	// the second spelling of inregvalve comes from the cache
+	if strings.Join(lookups, ",") != "inregvalve,0123456789abcdef0123456789abcdef,unknown" {
+		t.Errorf("expected one lookup per lower-case username, got %v", lookups)
+	}
+	for _, sub := range subjects {
+		if sub != userid {
+			t.Errorf("expected every assertion for %s, got %q", userid, sub)
+		}
 	}
 }

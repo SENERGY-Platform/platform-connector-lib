@@ -17,7 +17,7 @@
 package security
 
 import (
-	"errors"
+	"fmt"
 	"net/url"
 
 	"github.com/golang-jwt/jwt"
@@ -48,7 +48,7 @@ func (this *Security) GetUserId(username string) (userid string, err error) {
 		return userid, err
 	}
 	users := []UserRepresentation{}
-	err = clientToken.GetJSON(this.authEndpoint+"/auth/admin/realms/master/users?username="+url.QueryEscape(username), &users)
+	err = clientToken.GetJSON(this.authEndpoint+"/auth/admin/realms/master/users?exact=true&username="+url.QueryEscape(username), &users)
 	if err != nil {
 		this.logger.Error("unable to get user id", "error", err, "username", username)
 		this.ResetAccess()
@@ -58,7 +58,7 @@ func (this *Security) GetUserId(username string) (userid string, err error) {
 	if len(users) == 1 {
 		userid = users[0].Id
 	} else {
-		err = errors.New("no unambiguous user found")
+		err = fmt.Errorf("%w: no unambiguous user found", ErrBadLogin)
 	}
 	return
 }
