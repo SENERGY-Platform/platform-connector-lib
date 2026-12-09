@@ -26,22 +26,37 @@ var ErrUnexpectedField = errors.New("unexpected field")
 var ErrMissingField = errors.New("missing field")
 var ErrUnexpectedType = errors.New("unexpected type")
 
+// ErrStructureWildcard reports a structure whose sub content variable is the placeholder "*".
+// Other platform components read "*" in a structure as a literal field name, not as a map of arbitrary keys,
+// so such a message is only accepted with Options.AllowStructureWildcard.
+var ErrStructureWildcard = errors.New("structure with placeholder '*' as sub content variable is not allowed")
+
+type Options struct {
+	AllowAdditionalFields  bool
+	AllowMissingFields     bool
+	AllowStructureWildcard bool
+}
+
 func Validate(msg map[string]interface{}, service model.Service, allowAdditionalFields bool, allowMissingFields bool) error {
+	return ValidateWithOptions(msg, service, Options{AllowAdditionalFields: allowAdditionalFields, AllowMissingFields: allowMissingFields})
+}
+
+func ValidateWithOptions(msg map[string]interface{}, service model.Service, options Options) error {
 	outputNames := map[string]bool{}
 	for _, content := range service.Outputs {
 		variable := content.ContentVariable
 		outputNames[variable.Name] = true
 		segment, ok := msg[variable.Name]
 		if ok {
-			err := ValidateMsgVariable(segment, variable, allowAdditionalFields, allowMissingFields)
+			err := validateMsgVariable(segment, variable, options)
 			if err != nil {
 				return err
 			}
-		} else if !allowMissingFields {
+		} else if !options.AllowMissingFields {
 			return fmt.Errorf("%v: %w", variable.Name, ErrMissingField)
 		}
 	}
-	if !allowAdditionalFields {
+	if !options.AllowAdditionalFields {
 		for field, _ := range msg {
 			if !outputNames[field] {
 				return fmt.Errorf("%v: %w", field, ErrUnexpectedField)
@@ -52,8 +67,12 @@ func Validate(msg map[string]interface{}, service model.Service, allowAdditional
 }
 
 func ValidateMsgVariable(segment interface{}, variable model.ContentVariable, allowAdditionalFields bool, allowMissingFields bool) error {
+	return validateMsgVariable(segment, variable, Options{AllowAdditionalFields: allowAdditionalFields, AllowMissingFields: allowMissingFields})
+}
+
+func validateMsgVariable(segment interface{}, variable model.ContentVariable, options Options) error {
 	if segment == nil {
-		if allowMissingFields {
+		if options.AllowMissingFields {
 			return nil
 		} else {
 			return fmt.Errorf("%v: %w (is: %v, expected: %v)", variable.Name, ErrUnexpectedType, "null", variable.Type)
@@ -85,8 +104,11 @@ func ValidateMsgVariable(segment interface{}, variable model.ContentVariable, al
 			return fmt.Errorf("%v: %w (is: %v, expected: %v)", variable.Name, ErrUnexpectedType, model.Structure, variable.Type)
 		}
 		if variable.SubContentVariables[0].Name == "*" {
+			if !options.AllowStructureWildcard {
+				return fmt.Errorf("%v: %w", variable.Name, ErrStructureWildcard)
+			}
 			for _, segment := range v {
-				err := ValidateMsgVariable(segment, variable.SubContentVariables[0], allowAdditionalFields, allowMissingFields)
+				err := validateMsgVariable(segment, variable.SubContentVariables[0], options)
 				if err != nil {
 					return err
 				}
@@ -97,15 +119,15 @@ func ValidateMsgVariable(segment interface{}, variable model.ContentVariable, al
 				subNames[variable.Name] = true
 				segment, ok := v[variable.Name]
 				if ok {
-					err := ValidateMsgVariable(segment, variable, allowAdditionalFields, allowMissingFields)
+					err := validateMsgVariable(segment, variable, options)
 					if err != nil {
 						return err
 					}
-				} else if !allowMissingFields {
+				} else if !options.AllowMissingFields {
 					return fmt.Errorf("%v: %w", variable.Name, ErrMissingField)
 				}
 			}
-			if !allowAdditionalFields {
+			if !options.AllowAdditionalFields {
 				for field, _ := range v {
 					if !subNames[field] {
 						return fmt.Errorf("%v: %w", field, ErrUnexpectedField)
@@ -119,22 +141,22 @@ func ValidateMsgVariable(segment interface{}, variable model.ContentVariable, al
 		}
 		if variable.SubContentVariables[0].Name == "*" {
 			for _, segment := range v {
-				err := ValidateMsgVariable(segment, variable.SubContentVariables[0], allowAdditionalFields, allowMissingFields)
+				err := validateMsgVariable(segment, variable.SubContentVariables[0], options)
 				if err != nil {
 					return err
 				}
 			}
 		} else {
-			if len(v) > len(variable.SubContentVariables) && !allowAdditionalFields {
+			if len(v) > len(variable.SubContentVariables) && !options.AllowAdditionalFields {
 				return fmt.Errorf("%v: %w (list size)", variable.Name, ErrUnexpectedField)
 			}
-			if len(v) < len(variable.SubContentVariables) && !allowMissingFields {
+			if len(v) < len(variable.SubContentVariables) && !options.AllowMissingFields {
 				return fmt.Errorf("%v: %w (list size)", variable.Name, ErrMissingField)
 			}
 			for i, subVar := range variable.SubContentVariables {
 				if i < len(v) {
 					segment := v[i]
-					err := ValidateMsgVariable(segment, subVar, allowAdditionalFields, allowMissingFields)
+					err := validateMsgVariable(segment, subVar, options)
 					if err != nil {
 						return err
 					}

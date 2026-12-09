@@ -287,32 +287,96 @@ func TestValidateMap(t *testing.T) {
 		}}},
 	}
 	t.Run("matching0", func(t *testing.T) {
-		errTT, errFT, errTF, errFF := testValidateRun(service, map[string]interface{}{"map": map[string]interface{}{}})
+		errTT, errFT, errTF, errFF := testValidateRunWithStructureWildcard(service, map[string]interface{}{"map": map[string]interface{}{}})
 		checkExpectedErrors(
 			t,
 			[]error{errTT, errFT, errTF, errFF},
 			[]error{nil, nil, nil, nil})
 	})
 	t.Run("matching1", func(t *testing.T) {
-		errTT, errFT, errTF, errFF := testValidateRun(service, map[string]interface{}{"map": map[string]interface{}{"a": "1"}})
+		errTT, errFT, errTF, errFF := testValidateRunWithStructureWildcard(service, map[string]interface{}{"map": map[string]interface{}{"a": "1"}})
 		checkExpectedErrors(
 			t,
 			[]error{errTT, errFT, errTF, errFF},
 			[]error{nil, nil, nil, nil})
 	})
 	t.Run("matching2", func(t *testing.T) {
-		errTT, errFT, errTF, errFF := testValidateRun(service, map[string]interface{}{"map": map[string]interface{}{"a": "1", "b": "2"}})
+		errTT, errFT, errTF, errFF := testValidateRunWithStructureWildcard(service, map[string]interface{}{"map": map[string]interface{}{"a": "1", "b": "2"}})
 		checkExpectedErrors(
 			t,
 			[]error{errTT, errFT, errTF, errFF},
 			[]error{nil, nil, nil, nil})
 	})
 	t.Run("changedType", func(t *testing.T) {
-		errTT, errFT, errTF, errFF := testValidateRun(service, map[string]interface{}{"map": map[string]interface{}{"a": 13}})
+		errTT, errFT, errTF, errFF := testValidateRunWithStructureWildcard(service, map[string]interface{}{"map": map[string]interface{}{"a": 13}})
 		checkExpectedErrors(
 			t,
 			[]error{errTT, errFT, errTF, errFF},
 			[]error{ErrUnexpectedType, ErrUnexpectedType, ErrUnexpectedType, ErrUnexpectedType})
+	})
+}
+
+func TestValidateMapWithoutStructureWildcard(t *testing.T) {
+	service := model.Service{
+		Outputs: []model.Content{{ContentVariable: model.ContentVariable{
+			Name: "map",
+			Type: model.Structure,
+			SubContentVariables: []model.ContentVariable{
+				{Name: "*", Type: model.String},
+			},
+		}}},
+	}
+	for name, msg := range map[string]map[string]interface{}{
+		"empty":       {"map": map[string]interface{}{}},
+		"matching":    {"map": map[string]interface{}{"a": "1", "b": "2"}},
+		"changedType": {"map": map[string]interface{}{"a": 13}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errTT, errFT, errTF, errFF := testValidateRun(service, msg)
+			checkExpectedErrors(
+				t,
+				[]error{errTT, errFT, errTF, errFF},
+				[]error{ErrStructureWildcard, ErrStructureWildcard, ErrStructureWildcard, ErrStructureWildcard})
+		})
+	}
+	t.Run("nested", func(t *testing.T) {
+		nested := model.Service{
+			Outputs: []model.Content{{ContentVariable: model.ContentVariable{
+				Name: "outer",
+				Type: model.Structure,
+				SubContentVariables: []model.ContentVariable{
+					{Name: "inner", Type: model.Structure, SubContentVariables: []model.ContentVariable{
+						{Name: "*", Type: model.Float},
+					}},
+				},
+			}}},
+		}
+		msg := map[string]interface{}{"outer": map[string]interface{}{"inner": map[string]interface{}{"a": 1.5}}}
+		checkExpectedError(t, Validate(msg, nested, true, true), ErrStructureWildcard)
+		checkExpectedError(t, ValidateWithOptions(msg, nested, Options{AllowAdditionalFields: true, AllowMissingFields: true, AllowStructureWildcard: true}), nil)
+	})
+	t.Run("ValidateMsgVariable", func(t *testing.T) {
+		checkExpectedError(t, ValidateMsgVariable(map[string]interface{}{"a": "1"}, service.Outputs[0].ContentVariable, true, true), ErrStructureWildcard)
+	})
+	t.Run("missingStructure", func(t *testing.T) {
+		//nothing in the message refers to the placeholder
+		checkExpectedError(t, Validate(map[string]interface{}{}, service, true, true), nil)
+	})
+	t.Run("listWildcardUnaffected", func(t *testing.T) {
+		list := model.Service{
+			Outputs: []model.Content{{ContentVariable: model.ContentVariable{
+				Name: "list",
+				Type: model.List,
+				SubContentVariables: []model.ContentVariable{
+					{Name: "*", Type: model.String},
+				},
+			}}},
+		}
+		errTT, errFT, errTF, errFF := testValidateRun(list, map[string]interface{}{"list": []interface{}{"a", "b"}})
+		checkExpectedErrors(
+			t,
+			[]error{errTT, errFT, errTF, errFF},
+			[]error{nil, nil, nil, nil})
 	})
 }
 
@@ -399,5 +463,13 @@ func testValidateRun(service model.Service, msg map[string]interface{}) (errTT e
 	errFT = Validate(msg, service, false, true)
 	errTF = Validate(msg, service, true, false)
 	errFF = Validate(msg, service, false, false)
+	return
+}
+
+func testValidateRunWithStructureWildcard(service model.Service, msg map[string]interface{}) (errTT error, errFT error, errTF error, errFF error) {
+	errTT = ValidateWithOptions(msg, service, Options{AllowAdditionalFields: true, AllowMissingFields: true, AllowStructureWildcard: true})
+	errFT = ValidateWithOptions(msg, service, Options{AllowAdditionalFields: false, AllowMissingFields: true, AllowStructureWildcard: true})
+	errTF = ValidateWithOptions(msg, service, Options{AllowAdditionalFields: true, AllowMissingFields: false, AllowStructureWildcard: true})
+	errFF = ValidateWithOptions(msg, service, Options{AllowAdditionalFields: false, AllowMissingFields: false, AllowStructureWildcard: true})
 	return
 }

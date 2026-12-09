@@ -66,6 +66,8 @@ type Config struct {
 	Validate                  bool
 	ValidateAllowUnknownField bool
 	ValidateAllowMissingField bool
+	//accepts a structure with the placeholder "*" as sub content variable, which other platform components do not support
+	ValidateAllowStructureWildcard bool
 
 	CharacteristicExpiration int32
 	PartitionsNum            int

@@ -502,7 +502,11 @@ func (this *Connector) ValidateMsg(msg map[string]interface{}, service model.Ser
 	if !this.Config.Validate {
 		return nil
 	}
-	return msgvalidation.Validate(msg, service, this.Config.ValidateAllowUnknownField, this.Config.ValidateAllowMissingField)
+	return msgvalidation.ValidateWithOptions(msg, service, msgvalidation.Options{
+		AllowAdditionalFields:  this.Config.ValidateAllowUnknownField,
+		AllowMissingFields:     this.Config.ValidateAllowMissingField,
+		AllowStructureWildcard: this.Config.ValidateAllowStructureWildcard,
+	})
 }
 
 func (this *Connector) CleanMsg(msg map[string]interface{}, service model.Service) (map[string]interface{}, error) {
