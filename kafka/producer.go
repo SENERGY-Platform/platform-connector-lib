@@ -43,6 +43,7 @@ type SyncProducer struct {
 	broker            []string
 	logger            *slog.Logger
 	producer          *kafka.Writer
+	batchProducer     *kafka.Writer
 	kafkaBootstrapUrl string
 	syncIdempotent    bool
 	usedTopics        KnownTopics
@@ -96,17 +97,19 @@ func writerErrorLogger(logger *slog.Logger) *log.Logger {
 	return result
 }
 
-// writeMessage retries UnknownTopicOrPartition, because with
+// writeMessages retries UnknownTopicOrPartition, because with
 // AllowAutoTopicCreation the metadata request that returns this error is also the
 // one that makes the broker create the topic, so only the first attempt fails.
 // sarama hid the same round trip behind Metadata.Retry (3 attempts, 250ms apart),
-// which is where these numbers come from.
-func writeMessage(producer *kafka.Writer, msg kafka.Message) (err error) {
+// which is where these numbers come from. The error comes from the partition
+// lookup, before anything is written, so the retry writes no message twice; a
+// failed write returns kafka.WriteErrors, which is not retried.
+func writeMessages(producer *kafka.Writer, msgs ...kafka.Message) (err error) {
 	for attempt := 0; attempt <= 3; attempt++ {
 		if attempt > 0 {
 			time.Sleep(250 * time.Millisecond)
 		}
-		err = producer.WriteMessages(context.Background(), msg)
+		err = producer.WriteMessages(context.Background(), msgs...)
 		if !errors.Is(err, kafka.UnknownTopicOrPartition) {
 			return err
 		}
@@ -146,6 +149,18 @@ func PrepareProducerWithConfig(ctx context.Context, kafkaBootstrapUrl string, co
 			RequiredAcks:           requiredAcks,
 			Compression:            config.SyncCompression,
 			AllowAutoTopicCreation: true, //sarama requested this in every metadata request; produce paths without InitTopics rely on it
+			ErrorLogger:            writerErrorLogger(temp.logger),
+		}
+		//ProduceBatch writes through its own writer: the one above flushes every message on its own, which
+		//makes a series of messages one round trip each
+		temp.batchProducer = &kafka.Writer{
+			Addr:                   kafka.TCP(temp.broker...),
+			Balancer:               &kafka.Hash{},
+			BatchSize:              BatchMaxMessages,
+			BatchTimeout:           batchFlushTimeout,
+			RequiredAcks:           requiredAcks,
+			Compression:            config.SyncCompression,
+			AllowAutoTopicCreation: true,
 			ErrorLogger:            writerErrorLogger(temp.logger),
 		}
 		result = temp
@@ -193,6 +208,9 @@ func (this *SyncProducer) closeOnDone(ctx context.Context) {
 		<-ctx.Done()
 		this.isClosed.Store(true)
 		this.producer.Close()
+		if this.batchProducer != nil {
+			this.batchProducer.Close()
+		}
 	}()
 }
 
@@ -243,7 +261,7 @@ func (this *SyncProducer) Produce(topic string, message string) (err error) {
 			}
 		}()
 	}
-	err = writeMessage(this.producer, kafka.Message{Topic: topic, Key: nil, Value: []byte(message), Time: time.Now()})
+	err = writeMessages(this.producer, kafka.Message{Topic: topic, Key: nil, Value: []byte(message), Time: time.Now()})
 	if SlowProducerTimeout > 0 && time.Since(start) >= SlowProducerTimeout {
 		this.logger.Warn("finished slow produce call", "duration", time.Since(start), "topic", topic, "message", message)
 	}
@@ -262,7 +280,7 @@ func (this *AsyncProducer) Produce(topic string, message string) (err error) {
 			err = nil
 		}
 	}
-	return writeMessage(this.producer, kafka.Message{Topic: topic, Key: nil, Value: []byte(message), Time: time.Now()})
+	return writeMessages(this.producer, kafka.Message{Topic: topic, Key: nil, Value: []byte(message), Time: time.Now()})
 }
 
 func (this *SyncProducer) ProduceWithKey(topic string, message string, key string) (err error) {
@@ -292,7 +310,7 @@ func (this *SyncProducer) ProduceWithTimestamp(topic string, message string, key
 			}
 		}()
 	}
-	err = writeMessage(this.producer, kafka.Message{Topic: topic, Key: []byte(key), Value: []byte(message), Time: timestamp})
+	err = writeMessages(this.producer, kafka.Message{Topic: topic, Key: []byte(key), Value: []byte(message), Time: timestamp})
 	if SlowProducerTimeout > 0 && time.Since(start) >= SlowProducerTimeout {
 		this.logger.Warn("finished slow produce call", "duration", time.Since(start), "topic", topic, "key", key, "message", message)
 	}
@@ -315,5 +333,5 @@ func (this *AsyncProducer) ProduceWithTimestamp(topic string, message string, ke
 			err = nil
 		}
 	}
-	return writeMessage(this.producer, kafka.Message{Topic: topic, Key: []byte(key), Value: []byte(message), Time: timestamp})
+	return writeMessages(this.producer, kafka.Message{Topic: topic, Key: []byte(key), Value: []byte(message), Time: timestamp})
 }

@@ -158,25 +158,33 @@ func (this *Connector) handleDeviceEvent(token security.JwtToken, deviceId strin
 	if err != nil {
 		return err
 	}
-
-	timestamp := time.Now()
-	if this.Config.EventTimeProvider != nil {
-		msg, timestamp = this.Config.EventTimeProvider(msg)
-	}
-
-	eventValue, err := this.unmarshalMsgFromRef(token, device, service, msg, cache)
+	envelope, timestamp, err := this.eventEnvelope(token, deviceId, device, service, cache, msg)
 	if err != nil {
 		return err
 	}
-
-	envelope := model.Envelope{DeviceId: deviceId, ServiceId: serviceId}
-	envelope.Value = eventValue
 	pl, err := token.GetPayload()
 	if err != nil {
 		return err
 	}
 
 	return this.sendEventEnvelope(envelope, qos, service, pl.UserId, timestamp)
+}
+
+// eventEnvelope builds the envelope of an event of the resolved device service and returns the time of its record.
+func (this *Connector) eventEnvelope(token security.JwtToken, deviceId string, device model.Device, service model.Service, cache *iot.Cache, msg EventMsg) (envelope model.Envelope, timestamp time.Time, err error) {
+	timestamp = time.Now()
+	if this.Config.EventTimeProvider != nil {
+		msg, timestamp = this.Config.EventTimeProvider(msg)
+	}
+
+	eventValue, err := this.unmarshalMsgFromRef(token, device, service, msg, cache)
+	if err != nil {
+		return envelope, timestamp, err
+	}
+
+	envelope = model.Envelope{DeviceId: deviceId, ServiceId: service.Id}
+	envelope.Value = eventValue
+	return envelope, timestamp, nil
 }
 
 // correctionTimestamp returns the record time of a correction: taken from Value, or from Previous if Value is empty (delete).
@@ -204,38 +212,47 @@ func (this *Connector) handleDeviceCorrection(token security.JwtToken, deviceId 
 	if this.Config.PublishToPostgres {
 		return errors.New("corrections are not supported with PublishToPostgres")
 	}
-	correction, timestamp, err := this.correctionTimestamp(correction)
-	if err != nil {
-		return err
-	}
 	device, service, cache, err := this.resolveDeviceService(token, deviceId, serviceId)
 	if err != nil {
 		return err
 	}
-
-	envelope := model.Envelope{DeviceId: deviceId, ServiceId: serviceId}
-	if len(correction.Value) > 0 {
-		envelope.Value, err = this.unmarshalMsgFromRef(token, device, service, correction.Value, cache)
-		if err != nil {
-			return err
-		}
-	}
-	envelope.Correction = &model.Correction{Source: correction.Source}
-	if len(correction.Previous) > 0 {
-		previous, err := this.unmarshalMsgFromRef(token, device, service, correction.Previous, cache)
-		if err != nil {
-			return err
-		}
-		// previous mirrors the envelope: its content is the previous value in the form of Envelope.Value.
-		// Like in Value, a time field of the value comes from the message itself (the protocol segment content),
-		// it is not touched by the EventTimeProvider, which only removes its own key.
-		envelope.Correction.Previous = map[string]interface{}{"value": previous}
+	envelope, timestamp, err := this.correctionEnvelope(token, deviceId, device, service, cache, correction)
+	if err != nil {
+		return err
 	}
 	pl, err := token.GetPayload()
 	if err != nil {
 		return err
 	}
 	return this.sendEventEnvelope(envelope, qos, service, pl.UserId, timestamp)
+}
+
+// correctionEnvelope builds the envelope of a correction of the resolved device service and returns the time of its
+// record.
+func (this *Connector) correctionEnvelope(token security.JwtToken, deviceId string, device model.Device, service model.Service, cache *iot.Cache, correction CorrectionMsg) (envelope model.Envelope, timestamp time.Time, err error) {
+	correction, timestamp, err = this.correctionTimestamp(correction)
+	if err != nil {
+		return envelope, timestamp, err
+	}
+	envelope = model.Envelope{DeviceId: deviceId, ServiceId: service.Id}
+	if len(correction.Value) > 0 {
+		envelope.Value, err = this.unmarshalMsgFromRef(token, device, service, correction.Value, cache)
+		if err != nil {
+			return envelope, timestamp, err
+		}
+	}
+	envelope.Correction = &model.Correction{Source: correction.Source}
+	if len(correction.Previous) > 0 {
+		previous, err := this.unmarshalMsgFromRef(token, device, service, correction.Previous, cache)
+		if err != nil {
+			return envelope, timestamp, err
+		}
+		// previous mirrors the envelope: its content is the previous value in the form of Envelope.Value.
+		// Like in Value, a time field of the value comes from the message itself (the protocol segment content),
+		// it is not touched by the EventTimeProvider, which only removes its own key.
+		envelope.Correction.Previous = map[string]interface{}{"value": previous}
+	}
+	return envelope, timestamp, nil
 }
 
 func (this *Connector) trySendingResponseAsEvent(cmd model.ProtocolMsg, resp CommandResponseMsg, qos Qos) {
