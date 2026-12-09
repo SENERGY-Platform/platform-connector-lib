@@ -125,7 +125,7 @@ func New(config Config) (connector *Connector, err error) {
 
 	connector = &Connector{
 		Config:              config,
-		iot:                 iot.New(config.DeviceManagerUrl, config.DeviceRepoUrl, config.PermissionsV2Url, config.GetLogger()),
+		iot:                 iot.New(config.DeviceRepoUrl, config.PermissionsV2Url, config.GetLogger()),
 		security:            sec,
 		postgresPublisher:   publisher,
 		asyncPgBackpressure: make(chan bool, asyncPgThreadMax),

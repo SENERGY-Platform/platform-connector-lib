@@ -57,12 +57,12 @@ func (this *Iot) GetHubsByDeviceLocalId(localId string, token security.JwtToken)
 }
 
 func (this *Iot) CreateHub(hub model.Hub, cred security.JwtToken) (result model.Hub, err error) {
-	err = cred.PostJSON(this.manager_url+"/hubs", hub, &result)
+	err = cred.PostJSON(this.repo_url+"/hubs", hub, &result)
 	return
 }
 
 func (this *Iot) CreateHubWithFixedId(hub model.Hub, adminToken security.JwtToken, userId string) (result model.Hub, err error) {
-	err = adminToken.PutJSON(this.manager_url+"/hubs/"+hub.Id+"?user_id="+userId, hub, &result)
+	err = adminToken.PutJSON(this.repo_url+"/hubs/"+hub.Id+"?user_id="+userId, hub, &result)
 	return
 }
 
@@ -80,12 +80,12 @@ func (this *Iot) ExistsHub(id string, cred security.JwtToken) (exists bool, err 
 
 func (this *Iot) UpdateHub(id string, hub model.Hub, cred security.JwtToken) (result model.Hub, err error) {
 	hub.Id = id
-	err = cred.PutJSON(this.manager_url+"/hubs/"+url.QueryEscape(id), hub, &result)
+	err = cred.PutJSON(this.repo_url+"/hubs/"+url.QueryEscape(id), hub, &result)
 	return
 }
 
 func (this *Iot) DeleteHub(id string, cred security.JwtToken) (err error) {
-	resp, err := cred.Delete(this.manager_url + "/hubs/" + url.QueryEscape(id))
+	resp, err := cred.Delete(this.repo_url + "/hubs/" + url.QueryEscape(id))
 	if err != nil {
 		return err
 	}

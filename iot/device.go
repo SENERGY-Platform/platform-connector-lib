@@ -115,7 +115,7 @@ func allTrue(arr []bool) bool {
 func (this *Iot) GetDeviceByLocalId(localId string, token security.JwtToken) (device model.Device, err error) {
 	start := time.Now()
 	defer func() { statistics.IotRead(time.Since(start)) }()
-	resp, err := token.Get(this.manager_url + "/local-devices/" + url.QueryEscape(localId))
+	resp, err := token.Get(this.repo_url + "/local-devices/" + url.QueryEscape(localId))
 	if err != nil {
 		if !errors.Is(err, security.ErrorNotFound) {
 			this.GetLogger().Error("unable to get device", "error", err, "localId", localId)
@@ -132,7 +132,7 @@ func (this *Iot) GetDeviceByLocalId(localId string, token security.JwtToken) (de
 }
 
 func (this *Iot) CreateDevice(device model.Device, token security.JwtToken) (result model.Device, err error) {
-	err = token.PostJSON(this.manager_url+"/local-devices", device, &result)
+	err = token.PostJSON(this.repo_url+"/local-devices", device, &result)
 	if err != nil {
 		this.GetLogger().Error("unable to create device", "error", err, "device", device)
 	}
@@ -140,7 +140,7 @@ func (this *Iot) CreateDevice(device model.Device, token security.JwtToken) (res
 }
 
 func (this *Iot) UpdateDevice(device model.Device, token security.JwtToken) (result model.Device, err error) {
-	err = token.PutJSON(this.manager_url+"/local-devices/"+device.LocalId, device, &result)
+	err = token.PutJSON(this.repo_url+"/local-devices/"+device.LocalId, device, &result)
 	if err != nil {
 		this.GetLogger().Error("unable to update device", "error", err, "device", device)
 	}
@@ -148,7 +148,7 @@ func (this *Iot) UpdateDevice(device model.Device, token security.JwtToken) (res
 }
 
 func (this *Iot) CreateDeviceType(deviceType model.DeviceType, token security.JwtToken) (dt model.DeviceType, err error) {
-	err = token.PostJSON(this.manager_url+"/device-types", deviceType, &dt)
+	err = token.PostJSON(this.repo_url+"/device-types", deviceType, &dt)
 	if err != nil {
 		this.GetLogger().Error("unable to create device type", "error", err, "deviceType", deviceType)
 		return dt, err
@@ -157,7 +157,7 @@ func (this *Iot) CreateDeviceType(deviceType model.DeviceType, token security.Jw
 }
 
 func (this *Iot) UpdateDeviceType(deviceType model.DeviceType, token security.JwtToken) (dt model.DeviceType, err error) {
-	err = token.PutJSON(this.manager_url+"/device-types/"+deviceType.Id, deviceType, &dt)
+	err = token.PutJSON(this.repo_url+"/device-types/"+deviceType.Id, deviceType, &dt)
 	if err != nil {
 		this.GetLogger().Error("unable to update device type", "error", err, "deviceType", deviceType)
 		return dt, err

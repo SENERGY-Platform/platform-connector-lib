@@ -34,7 +34,7 @@ func TestCache_GetProtocol(t *testing.T) {
 		t.Error(err)
 		return
 	}
-	iot := New(iotMockUrl, iotMockUrl, "", slog.Default())
+	iot := New(iotMockUrl, "", slog.Default())
 	cache, err := NewCache(iot, 60, 60, 60, 2, 200*time.Millisecond)
 	if err != nil {
 		t.Error(err)

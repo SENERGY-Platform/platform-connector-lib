@@ -56,7 +56,7 @@ func TestIotReadLatencyCoversRequest(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"pid"}`))
 	}))
 	t.Cleanup(server.Close)
-	repo := New(server.URL, server.URL, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	repo := New(server.URL, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	before := iotReadLatencySumMs(t)
 	if _, err := repo.GetProtocol("pid", security.JwtToken("Bearer test")); err != nil {
@@ -82,7 +82,7 @@ func TestDeleteHubClosesResponseBody(t *testing.T) {
 	server.Start()
 	t.Cleanup(server.Close)
 
-	repo := New(server.URL, server.URL, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	repo := New(server.URL, "", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	for i := 0; i < 2; i++ {
 		if err := repo.DeleteHub("hid", security.JwtToken("Bearer test")); err != nil {
 			t.Fatal(err)

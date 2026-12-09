@@ -24,20 +24,18 @@ import (
 )
 
 type Iot struct {
-	manager_url string
-	repo_url    string
-	devicerepo  devicerepo.Interface
-	perm        permv2.Client
-	logger      *slog.Logger
+	repo_url   string
+	devicerepo devicerepo.Interface
+	perm       permv2.Client
+	logger     *slog.Logger
 }
 
-func New(deviceManagerUrl string, deviceRepoUrl string, permv2Url string, logger *slog.Logger) *Iot {
+func New(deviceRepoUrl string, permv2Url string, logger *slog.Logger) *Iot {
 	return &Iot{
-		manager_url: deviceManagerUrl,
-		repo_url:    deviceRepoUrl,
-		devicerepo:  devicerepo.NewClient(deviceRepoUrl, nil),
-		perm:        permv2.New(permv2Url),
-		logger:      logger,
+		repo_url:   deviceRepoUrl,
+		devicerepo: devicerepo.NewClient(deviceRepoUrl, nil),
+		perm:       permv2.New(permv2Url),
+		logger:     logger,
 	}
 }
 

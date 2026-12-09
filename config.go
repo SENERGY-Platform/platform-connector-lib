@@ -42,7 +42,6 @@ type Config struct {
 	FatalKafkaError    bool
 	Protocol           string
 
-	DeviceManagerUrl string
 	DeviceRepoUrl    string
 	PermissionsV2Url string
 

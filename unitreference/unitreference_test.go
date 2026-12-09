@@ -101,7 +101,7 @@ func NewSemanticRepositoryMock() (mockCtrl *iot2.Controller, repo SemanticReposi
 		cancel()
 		return nil, nil, nil, err
 	}
-	iotrepo := iot.New(iotMockUrl, iotMockUrl, "", slog.Default())
+	iotrepo := iot.New(iotMockUrl, "", slog.Default())
 	cache, err := iot.NewCache(iotrepo, 60, 60, 60, 2, 200*time.Millisecond)
 	if err != nil {
 		cancel()

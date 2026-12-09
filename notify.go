@@ -203,7 +203,6 @@ func (this *Connector) removeSecretsFromString(input string) string {
 	output := input
 	secrets := map[string]string{
 		this.Config.DeviceRepoUrl:            "device-repository",
-		this.Config.DeviceManagerUrl:         "device-manager",
 		this.Config.PermissionsV2Url:         "permissions-v2",
 		this.Config.KafkaUrl:                 "kafka",
 		this.Config.AuthClientSecret:         "***",
