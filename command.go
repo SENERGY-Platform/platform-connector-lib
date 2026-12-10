@@ -18,6 +18,7 @@ package platform_connector_lib
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,7 +31,7 @@ import (
 	"github.com/SENERGY-Platform/platform-connector-lib/model"
 )
 
-func (this *Connector) handleCommand(msg []byte, t time.Time) (err error) {
+func (this *Connector) handleCommand(ctx context.Context, msg []byte, t time.Time) (err error) {
 	protocolmsg := model.ProtocolMsg{}
 	err = json.Unmarshal(msg, &protocolmsg)
 	if err != nil {
@@ -44,17 +45,21 @@ func (this *Connector) handleCommand(msg []byte, t time.Time) (err error) {
 	})
 	protocolParts := protocolmsg.Request.Input
 	if this.deviceCommandHandler != nil {
-		handlerResponse, qos, err := this.useDeviceCommandHandler(protocolmsg, protocolParts)
+		handlerResponse, qos, err := this.useDeviceCommandHandler(ctx, protocolmsg, protocolParts)
 		if err != nil {
 			return err
 		}
 		return this.HandleCommandResponse(protocolmsg, handlerResponse, qos)
 	} else if this.asyncCommandHandler != nil {
-		return this.asyncCommandHandler(protocolmsg, protocolParts, t)
+		return this.asyncCommandHandler(ctx, protocolmsg, protocolParts, t)
 	}
 	return errors.New("missing command handler")
 }
 
+// HandleCommandResponse sends the answer to a command back to the platform: to Metadata.ResponseTo of
+// commandRequest, or to Config.KafkaResponseTopic if that is empty. A DeviceCommandHandler gets this done by the
+// connector; an AsyncCommandHandler calls it once the device has answered, with the commandRequest it received.
+// Commands with the optimistic completion strategy expect no answer, the call then does nothing.
 func (this *Connector) HandleCommandResponse(commandRequest model.ProtocolMsg, commandResponse CommandResponseMsg, qos Qos) (err error) {
 	if commandRequest.TaskInfo.CompletionStrategy == model.Optimistic {
 		return
@@ -109,6 +114,6 @@ func (this *Connector) HandleCommandResponse(commandRequest model.ProtocolMsg, c
 	return err
 }
 
-func (this *Connector) useDeviceCommandHandler(msg model.ProtocolMsg, protocolParts map[string]string) (result map[string]string, qos Qos, err error) {
-	return this.deviceCommandHandler(msg.Metadata.Device.Id, msg.Metadata.Device.LocalId, msg.Metadata.Service.Id, msg.Metadata.Service.LocalId, protocolParts)
+func (this *Connector) useDeviceCommandHandler(ctx context.Context, msg model.ProtocolMsg, protocolParts map[string]string) (result map[string]string, qos Qos, err error) {
+	return this.deviceCommandHandler(ctx, msg.Metadata.Device.Id, msg.Metadata.Device.LocalId, msg.Metadata.Service.Id, msg.Metadata.Service.LocalId, protocolParts)
 }

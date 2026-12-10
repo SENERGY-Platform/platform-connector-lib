@@ -27,27 +27,48 @@ import (
 	"time"
 )
 
-func StartConsumer(ctx context.Context, slogger *slog.Logger, port string, listener func(msg []byte) error) error {
-	router := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Method == http.MethodPost && strings.TrimPrefix(request.URL.Path, "/") == "commands" {
-			msg, err := io.ReadAll(request.Body)
-			if err != nil {
-				slogger.Error("unable to read http command message", "error", err)
-				http.Error(writer, err.Error(), http.StatusBadRequest)
-				return
-			}
-			err = listener(msg)
-			if err != nil {
-				slogger.Error("unable to handle http command message", "error", err)
-				http.Error(writer, err.Error(), http.StatusBadRequest)
-				return
-			}
-			writer.WriteHeader(http.StatusOK)
+// NewHandler returns a handler that passes the body of a POST request to listener, with the request context.
+// It answers 200 if listener returns nil and 400 with the error text otherwise; every other method gets 405.
+// The handler does not check the path, so it can be mounted under any route of an existing server.
+func NewHandler(slogger *slog.Logger, listener func(ctx context.Context, msg []byte) error) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost {
+			writer.Header().Set("Allow", http.MethodPost)
+			http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
 			return
-		} else {
+		}
+		msg, err := io.ReadAll(request.Body)
+		if err != nil {
+			slogger.Error("unable to read http command message", "error", err)
+			http.Error(writer, err.Error(), http.StatusBadRequest)
+			return
+		}
+		err = listener(request.Context(), msg)
+		if err != nil {
+			slogger.Error("unable to handle http command message", "error", err)
+			http.Error(writer, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writer.WriteHeader(http.StatusOK)
+	})
+}
+
+// StartConsumer starts an HTTP server on port that accepts commands as POST /commands, until ctx is done.
+func StartConsumer(ctx context.Context, slogger *slog.Logger, port string, listener func(msg []byte) error) error {
+	return StartConsumerWithContext(ctx, slogger, port, func(_ context.Context, msg []byte) error {
+		return listener(msg)
+	})
+}
+
+// StartConsumerWithContext is StartConsumer with a listener that receives the request context.
+func StartConsumerWithContext(ctx context.Context, slogger *slog.Logger, port string, listener func(ctx context.Context, msg []byte) error) error {
+	commands := NewHandler(slogger, listener)
+	router := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.TrimPrefix(request.URL.Path, "/") != "commands" {
 			http.Error(writer, "unknown endpoint", http.StatusNotFound)
 			return
 		}
+		commands.ServeHTTP(writer, request)
 	})
 	corsHandler := NewCors(router)
 	logger := NewLogger(corsHandler)

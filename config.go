@@ -33,14 +33,17 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
+// Config configures a Connector. Start from DefaultConfig and set the fields it leaves empty, see its documentation.
 type Config struct {
+	//optional; extracts the event time from an event message, default: time of receipt
 	EventTimeProvider func(msg EventMsg) (EventMsg, time.Time)
 
 	KafkaUrl           string
-	KafkaResponseTopic string
+	KafkaResponseTopic string //topic for command responses whose command names no Metadata.ResponseTo
 	KafkaGroupName     string
-	FatalKafkaError    bool
-	Protocol           string
+	FatalKafkaError    bool //ends the process on a failed kafka write; otherwise the Handle...Event functions return ErrKafkaProduce
+	//name of the protocol; if set (and not "-"), the connector consumes commands from the Kafka topic of this name
+	Protocol string
 
 	DeviceRepoUrl    string
 	PermissionsV2Url string
@@ -80,6 +83,8 @@ type Config struct {
 	PostgresPw        string
 	PostgresDb        string
 
+	//if set (and not "-"), the connector starts its own HTTP server on this port and receives commands as POST /commands;
+	//alternative: Connector.HttpCommandHandler for the connector's own HTTP server
 	HttpCommandConsumerPort string
 
 	AsyncPgThreadMax    int
@@ -97,7 +102,7 @@ type Config struct {
 
 	NotificationUrl string
 
-	DeviceTypeTopic string
+	DeviceTypeTopic string //if set (and not "-"), device-type changes on this topic invalidate the cached device types
 
 	KafkaTopicConfigs map[string][]kafka.ConfigEntry
 
@@ -225,4 +230,58 @@ func (this *Config) GetLogger() *slog.Logger {
 		slog.SetLogLoggerLevel(slog.LevelInfo)
 	}
 	return this.Logger
+}
+
+// DefaultConfig returns a Config with the values that are the same for every connector: cache expirations,
+// Kafka batching and compression, validation, topic names and notification handling. Override what differs.
+//
+// Left empty, to be set by the connector:
+//   - KafkaUrl, KafkaGroupName
+//   - DeviceRepoUrl, PermissionsV2Url
+//   - AuthEndpoint, AuthClientId, AuthClientSecret, and AuthAssertionKeys for the JWT authorization grant
+//   - IotCacheUrl (memcached); empty uses an in-process cache only
+//   - TokenCacheUrl (memcached), only for the legacy token exchange without AuthAssertionKeys; empty caches no tokens
+//   - NotificationUrl; empty logs a warning instead of sending a notification
+//   - the command way: Protocol, HttpCommandConsumerPort or Connector.HttpCommandHandler, see Connector.Start
+//
+// Optional: DeveloperNotificationUrl, PublishToPostgres with the Postgres fields, EventTimeProvider, Logger.
+func DefaultConfig() Config {
+	return Config{
+		KafkaResponseTopic: "response",
+		FatalKafkaError:    false,
+
+		AuthExpirationTimeBuffer: 10,
+
+		DeviceExpiration:         60,
+		DeviceTypeExpiration:     60,
+		CharacteristicExpiration: 60,
+		TokenCacheExpiration:     3600,
+
+		Validate:                  true,
+		ValidateAllowUnknownField: true,
+		ValidateAllowMissingField: true,
+
+		PartitionsNum:     1,
+		ReplicationFactor: 1,
+
+		AsyncPgThreadMax:    1000,
+		AsyncFlushMessages:  200,
+		AsyncFlushFrequency: 500 * time.Millisecond,
+		AsyncCompression:    kafka.Snappy,
+		SyncCompression:     kafka.Snappy,
+
+		KafkaConsumerMaxWait:  "1s",
+		KafkaConsumerMinBytes: 1000,
+		KafkaConsumerMaxBytes: 1000000,
+
+		IotCacheTimeout:      "200ms",
+		IotCacheMaxIdleConns: 100,
+
+		DeviceTypeTopic: "device-types",
+
+		NotificationsIgnoreDuplicatesWithinS: 3600,
+		MutedUserNotificationTitles:          []string{"Device-Message Format-Error", "Client-Error"},
+
+		LogLevel: "info",
+	}
 }

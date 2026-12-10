@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"strconv"
 	"sync"
 	"time"
@@ -41,8 +42,24 @@ type CommandResponseMsg = map[ProtocolSegmentName]string
 type CommandRequestMsg = map[ProtocolSegmentName]string
 type EventMsg = map[ProtocolSegmentName]string
 
-type DeviceCommandHandler func(deviceId string, deviceUri string, serviceId string, serviceUri string, requestMsg CommandRequestMsg) (responseMsg CommandResponseMsg, qos Qos, err error)
-type AsyncCommandHandler func(commandRequest model.ProtocolMsg, requestMsg CommandRequestMsg, t time.Time) (err error)
+// DeviceCommandHandler handles a command synchronously: it sends requestMsg to the device and returns the device's
+// answer, which the connector then sends back to the platform as command response with the given qos.
+// deviceUri and serviceUri are the local ids of device and service. Use it when the device answers within the call.
+//
+// ctx is the context of the HTTP request for commands received over HTTP (Config.HttpCommandConsumerPort or
+// Connector.HttpCommandHandler) and the consumer context for commands from Kafka (Config.Protocol).
+// The handler is called concurrently.
+type DeviceCommandHandler func(ctx context.Context, deviceId string, deviceUri string, serviceId string, serviceUri string, requestMsg CommandRequestMsg) (responseMsg CommandResponseMsg, qos Qos, err error)
+
+// AsyncCommandHandler hands a command to the device without waiting for its answer. Once the answer arrives, the
+// connector sends it with Connector.HandleCommandResponse, passing commandRequest unchanged so the response finds
+// its way back. t is the time the command was received. Use it when the device answers later or on another channel,
+// for example over MQTT.
+//
+// ctx is the same as for DeviceCommandHandler. For a command received over HTTP it ends when the handler returns;
+// work that outlives the call needs its own context, for example context.WithoutCancel(ctx).
+// The handler is called concurrently.
+type AsyncCommandHandler func(ctx context.Context, commandRequest model.ProtocolMsg, requestMsg CommandRequestMsg, t time.Time) (err error)
 
 var ErrorUnknownLocalServiceId = errors.New("unknown local service id")
 
@@ -72,16 +89,22 @@ type Security interface {
 	GetUserRoles(userid string) (roles []string, err error)
 }
 
+// Connector connects a protocol to the platform. Create it with New, set exactly one command handler
+// (SetDeviceCommandHandler or SetAsyncCommandHandler) and call Start. Afterwards devices send events with the
+// Handle...Event functions; Security and IotCache give access to tokens and to devices and device types.
 type Connector struct {
 	Config Config
-	//asyncCommandHandler, endpointCommandHandler and deviceCommandHandler are mutual exclusive
-	deviceCommandHandler DeviceCommandHandler //must be able to handle concurrent calls
-	asyncCommandHandler  AsyncCommandHandler  //must be able to handle concurrent calls
-	producer             map[Qos]kafka.ProducerInterface
-	postgresPublisher    *psql.Publisher
-	iot                  *iot.Iot
-	security             Security
+	//asyncCommandHandler and deviceCommandHandler are mutually exclusive
+	deviceCommandHandler   DeviceCommandHandler //must be able to handle concurrent calls
+	asyncCommandHandler    AsyncCommandHandler  //must be able to handle concurrent calls
+	httpCommandHandlerUsed bool                 //set by HttpCommandHandler, counts as command consumer in StartConsumer
+	producer               map[Qos]kafka.ProducerInterface
+	postgresPublisher      *psql.Publisher
+	iot                    *iot.Iot
+	security               Security
 
+	// IotCache reads devices, device types and protocols through the cache configured with IotCacheUrl.
+	// Use IotCache.WithToken(token) with a user token from Security.
 	IotCache *iot.PreparedCache
 
 	asyncPgBackpressure chan bool //used to limit go routines for async postgres publishing
@@ -89,6 +112,8 @@ type Connector struct {
 	devNotifications developerNotifications.Client
 }
 
+// New creates a connector without starting anything. Start it with Start once a command handler is set.
+// DefaultConfig returns a config with the values that are the same for every connector.
 func New(config Config) (connector *Connector, err error) {
 	config = setConfigDefaults(config)
 	var publisher *psql.Publisher
@@ -199,7 +224,8 @@ func setConfigDefaults(config Config) Config {
 	return config
 }
 
-// asyncCommandHandler, endpointCommandHandler and deviceCommandHandler are mutual exclusive
+// SetDeviceCommandHandler sets the handler for commands whose answer the device returns within the call.
+// It panics if an AsyncCommandHandler is already set; a connector has exactly one command handler.
 func (this *Connector) SetDeviceCommandHandler(handler DeviceCommandHandler) *Connector {
 	if this.asyncCommandHandler != nil {
 		panic("try setting command handler while async command handler exists")
@@ -208,7 +234,8 @@ func (this *Connector) SetDeviceCommandHandler(handler DeviceCommandHandler) *Co
 	return this
 }
 
-// asyncCommandHandler, endpointCommandHandler and deviceCommandHandler are mutual exclusive
+// SetAsyncCommandHandler sets the handler for commands whose answer arrives later and is sent with
+// HandleCommandResponse. It panics if a DeviceCommandHandler is already set; a connector has exactly one command handler.
 func (this *Connector) SetAsyncCommandHandler(handler AsyncCommandHandler) *Connector {
 	if this.deviceCommandHandler != nil {
 		panic("try setting async command handler while device command handler exists")
@@ -217,6 +244,28 @@ func (this *Connector) SetAsyncCommandHandler(handler AsyncCommandHandler) *Conn
 	return this
 }
 
+// HttpCommandHandler returns a handler that receives commands as POST requests and passes them to the command
+// handler, with the request context. Mount it in the connector's own HTTP server, under the route the platform sends
+// commands to (by convention POST /commands); it does not check the path itself.
+// Call it before Start: it then counts as command consumer, so neither Config.Protocol nor
+// Config.HttpCommandConsumerPort has to be set.
+func (this *Connector) HttpCommandHandler() http.Handler {
+	this.httpCommandHandlerUsed = true
+	return httpcommand.NewHandler(this.Config.GetLogger(), func(ctx context.Context, msg []byte) error {
+		return this.handleCommand(ctx, msg, time.Now())
+	})
+}
+
+// Start creates the Kafka producers for the given qos levels (all three if none is given) and starts the command
+// consumers. It is the usual way to start a connector; InitProducer and StartConsumer are its two halves, for
+// connectors that need to do something in between.
+//
+// Commands reach the connector on up to three ways, of which at least one must be configured:
+//   - Config.Protocol: a Kafka consumer on the topic of that name
+//   - Config.HttpCommandConsumerPort: an HTTP server of its own on that port, with POST /commands
+//   - HttpCommandHandler: a handler for the connector's own HTTP server
+//
+// Additionally, if Config.DeviceTypeTopic is set, a Kafka consumer invalidates the cached device types on change.
 func (this *Connector) Start(ctx context.Context, qosList ...Qos) (err error) {
 	list := append([]Qos{}, qosList...)
 	if len(list) == 0 {
@@ -229,6 +278,7 @@ func (this *Connector) Start(ctx context.Context, qosList ...Qos) (err error) {
 	return this.StartConsumer(ctx)
 }
 
+// StartConsumer starts the command consumers and the device-type cache invalidation, see Start.
 func (this *Connector) StartConsumer(ctx context.Context) (err error) {
 	if this.deviceCommandHandler == nil && this.asyncCommandHandler == nil {
 		return errors.New("missing command handler; use SetAsyncCommandHandler() or SetDeviceCommandHandler()")
@@ -260,7 +310,7 @@ func (this *Connector) StartConsumer(ctx context.Context) (err error) {
 			if string(msg) == "topic_init" {
 				return nil
 			}
-			return this.handleCommand(msg, t)
+			return this.handleCommand(ctx, msg, t)
 		}, func(err error) {
 			this.Config.GetLogger().Error("FATAL ERROR: kafka consumer", "error", err)
 			log.Fatal(err)
@@ -272,16 +322,16 @@ func (this *Connector) StartConsumer(ctx context.Context) (err error) {
 
 	if this.Config.HttpCommandConsumerPort != "" && this.Config.HttpCommandConsumerPort != "-" {
 		used = true
-		err = httpcommand.StartConsumer(ctx, this.Config.GetLogger(), this.Config.HttpCommandConsumerPort, func(msg []byte) error {
-			return this.handleCommand(msg, time.Now())
+		err = httpcommand.StartConsumerWithContext(ctx, this.Config.GetLogger(), this.Config.HttpCommandConsumerPort, func(ctx context.Context, msg []byte) error {
+			return this.handleCommand(ctx, msg, time.Now())
 		})
 		if err != nil {
 			return err
 		}
 	}
 
-	if !used {
-		return errors.New("no command consumer set; at least one of the following config fields must be set: Protocol, HttpCommandConsumerPort")
+	if !used && !this.httpCommandHandlerUsed {
+		return errors.New("no command consumer set; set at least one of the config fields Protocol, HttpCommandConsumerPort or call HttpCommandHandler() before Start()")
 	}
 
 	//iot cache invalidation
@@ -322,6 +372,7 @@ type DeviceTypeCommand struct {
 	Id      string `json:"id"`
 }
 
+// InitProducer creates the Kafka producers for the given qos levels, see Start.
 func (this *Connector) InitProducer(ctx context.Context, qosList []Qos) (err error) {
 	this.producer = map[Qos]kafka.ProducerInterface{}
 	for _, qos := range qosList {
@@ -490,10 +541,13 @@ func (this *Connector) HandleDeviceIdentEventWithAuthToken(token security.JwtTok
 	return info, nil
 }
 
+// Security returns the token handling: the connector's own token (Access) and user tokens, for example to check a
+// device's login (GetUserToken) or to act on behalf of a device owner (GenerateUserTokenById).
 func (this *Connector) Security() Security {
 	return this.security
 }
 
+// Iot returns the uncached client for device-repository and permissions; prefer IotCache for reads.
 func (this *Connector) Iot() *iot.Iot {
 	return this.iot
 }
